@@ -157,7 +157,7 @@ def main():
         finally:
             sftp.close()
 
-    # Read the output file to extract the link and authentication code
+ # Read the output file to extract the link and authentication code
     try:
         with open(local_output_path, 'r') as f:
             content = f.read()
@@ -175,17 +175,44 @@ def main():
         logging.error(e)
         exit()
 
+    """
     # Open the link in the default web browser
     try:
         webbrowser.open(link)
         logging.info('Opened the link in the default web browser.')
         print(f'Authentication code: {auth_code}')
-        print('Please enter this code in the GitHub authentication page that opened.')
     except Exception as e:
         logging.error('Failed to open the link in the web browser.')
         logging.error(e)
-        print(f'Please manually open this link: {link}')
-        print(f'And enter this authentication code: {auth_code}')
+    """
+
+    # Open the link in the default web browser, and copy auth_code to clipboard for easy pasting
+    try:
+        # Copy the authentication code to clipboard
+        try:
+            import pyperclip
+            pyperclip.copy(auth_code)
+            logging.info('Authentication code copied to clipboard via pyperclip.')
+        except Exception:
+            # Fallback for macOS using pbcopy
+            try:
+                subprocess.run(['pbcopy'], input=auth_code.encode('utf-8'), check=True)
+                logging.info('Authentication code copied to clipboard via pbcopy.')
+            except Exception as clip_err:
+                logging.warning(f'Failed to copy authentication code to clipboard: {clip_err}')
+
+        # Use the exact link that code-server printed, just append the auth code
+        sep = '&' if '?' in link else '?'
+        auth_url = f'{link}{sep}code={auth_code}'
+        webbrowser.open(auth_url)
+        logging.info('Opened the authenticated link in the default web browser.')
+        print(f'Authentication code (also copied to clipboard): {auth_code}')
+    except Exception as e:
+        logging.error('Failed to open the authenticated link.')
+        logging.error(e)
+    #except Exception as e:
+    #    logging.error('Failed to open the authenticated link.')
+    #    logging.error(e)
 
     # Close the SSH connection
     try:
