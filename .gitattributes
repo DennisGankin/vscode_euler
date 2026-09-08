@@ -1,0 +1,6 @@
+# The job scripts are uploaded to (and executed on) a Linux cluster, so they must keep
+# LF line endings even when checked out on Windows. With CRLF, bash on the cluster fails
+# with "$'\r': command not found" and may misread the #SBATCH directives.
+*.sh text eol=lf
+*.sbatch text eol=lf
+*.py text eol=lf

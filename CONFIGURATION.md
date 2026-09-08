@@ -16,11 +16,24 @@ This guide helps you configure the VS Code server connection methods for your sp
 **In the Python script:**
 ```python
 # SSH connection settings
-private_key_path = '/Users/yourusername/.ssh/id_rsa'  # Your SSH key path
+private_key_path = '/Users/yourusername/.ssh/id_ed25519'  # Your SSH key path (Ed25519, OpenSSH format)
 username = 'your_cluster_username'                     # Your cluster username  
-hostname = 'your.cluster.domain.com'                  # Cluster hostname
+hostname = 'your.cluster.domain.com'                  # Cluster hostname (fully qualified)
 remote_sbatch_script_path = '/path/on/cluster/script.sh'  # Where to upload scripts
 ```
+
+Two things to know about these settings:
+
+- **`~/.ssh/config` is not consulted.** All three launchers connect with `paramiko`, whose
+  `SSHClient.connect()` ignores your SSH config, so a `Host` alias defined there cannot be
+  used as `hostname`. The value must resolve by DNS; a short name like `euler` works only
+  if your resolver appends the matching search domain (as it does inside the ETH network).
+  The `~/.ssh/config` entries further down this guide are for plain `ssh` and for the
+  `euler_tunnel` method's `code --remote ssh-remote+euler-tunnel` step, not for the launchers.
+- **Keys must be Ed25519 in OpenSSH format**, since the scripts call
+  `paramiko.Ed25519Key.from_private_key_file()`. Convert a PuTTY `.ppk` with PuTTYgen
+  (*Conversions* → *Export OpenSSH key*), or generate a new key with
+  `ssh-keygen -t ed25519`.
 
 **In SLURM job scripts:**
 ```bash
@@ -201,6 +214,10 @@ ssh-copy-id -i ~/.ssh/id_ed25519_cluster.pub username@cluster.domain.com
 ```
 
 ### SSH Config File (`~/.ssh/config`)
+
+Used by plain `ssh` and by the `euler_tunnel` method; the Python launchers do not read it
+(see above).
+
 ```
 # Basic cluster connection
 Host mycluster
@@ -251,6 +268,16 @@ $HOME/code --version
 - Check SSH key path in Python script
 - Verify key is added to cluster: `ssh-copy-id`
 - Test manual SSH connection first
+- The launchers only load Ed25519 keys in OpenSSH format (not RSA, not PuTTY `.ppk`)
+
+### "Name or service not known" / connection hangs on the hostname
+- `paramiko` ignores `~/.ssh/config`, so a `Host` alias from there will not resolve. Use the
+  fully qualified hostname, e.g. `euler.ethz.ch`
+
+### "$'\r': command not found" in the job output (Windows checkouts)
+- CRLF line endings in the uploaded job script. `codeserver_tunnel` strips them on upload,
+  and the repo's `.gitattributes` keeps `*.sh`/`*.sbatch` at LF; if you hit this anyway,
+  re-checkout the file or run `dos2unix` on it
 
 ### "Invalid partition specified"  
 - Run `sinfo` on cluster to see available partitions

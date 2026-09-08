@@ -40,8 +40,12 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
    private_key_path = '/path/to/your/ssh/key'  # or leave empty for password auth
    username = 'your_username'
    remote_sbatch_script_path = '/path/on/cluster/tunnel_tmp.sh'  
-   hostname = 'your.cluster.hostname'
+   hostname = 'your.cluster.hostname'   # fully qualified, e.g. euler.ethz.ch
    ```
+   `paramiko` does not read `~/.ssh/config`, so a `Host` alias defined there will not work
+   as `hostname` — the name has to resolve by DNS. A short name like `euler` only works if
+   your resolver appends the matching search domain (it does inside the ETH network).
+   Only Ed25519 keys in OpenSSH format are supported; convert a PuTTY `.ppk` first.
 
 2. **Configure SLURM scripts** in `tunnel_scripts/`:
    - Edit the provided scripts or add your own
@@ -106,6 +110,26 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
 | `~/.vscode-cli-data/<jobid>/` | cluster | per-job VS Code CLI data dir |
 
 The two local files are covered by the repo's `.gitignore`, since they contain your own job and auth details.
+
+## Running from Windows or Linux
+
+The launcher itself is cross-platform; a few details differ from macOS.
+
+**Windows**
+- Line endings are handled: the launcher strips CR before uploading, and `.gitattributes`
+  keeps `*.sh` at LF in your checkout. Without either, bash on the cluster would fail with
+  ``$'\r': command not found``
+- `pip install pyperclip` for the clipboard copy (it has native Windows support). Without it
+  the launcher tries `clip`, and if that fails it just prints the code
+- Use the fully qualified hostname (`euler.ethz.ch`) unless your machine's DNS appends the
+  search domain
+- Write the key path as a raw string, `r'C:\Users\you\.ssh\id_ed25519_euler'`, or with
+  forward slashes. PuTTY `.ppk` keys must be converted to OpenSSH format
+  (PuTTYgen → *Conversions* → *Export OpenSSH key*)
+
+**Linux**
+- `pip install pyperclip`, or have one of `xclip`, `xsel` or `wl-copy` available, for the
+  clipboard copy
 
 ## Configuration Files
 
@@ -177,12 +201,15 @@ For enhanced authentication, you can set up a GitHub App:
 2. Set environment variables: `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`
 3. Uncomment and modify the GitHub App integration in the script
 
-### Custom Authentication
-The script supports automatic clipboard copying of authentication codes:
+### Clipboard support
+The authentication code is copied to your clipboard automatically. `pyperclip` is used when
+available and works on all three platforms:
 ```bash
 pip install pyperclip
 ```
-Then the auth code will be automatically copied to your clipboard.
+Without it the launcher falls back to the platform's own tool — `pbcopy` (macOS), `clip`
+(Windows), `xclip`/`xsel`/`wl-copy` (Linux) — and if none is available it prints the code
+with a warning instead.
 
 ## Security Notes
 - SSH keys should have appropriate permissions (600)

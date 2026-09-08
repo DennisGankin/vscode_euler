@@ -30,8 +30,11 @@ def main():
     # Example: '/cluster/project/yourgroup/yourusername/software/code_server/start_vc_server_tmp.sh'
     remote_sbatch_script_path = ''  # REQUIRED: Enter your remote path here
     
-    # Hostname of the server (can be an alias from ~/.ssh/config)
-    # Example: 'euler.ethz.ch' or 'euler' if you have an SSH config alias
+    # Hostname of the server. NOTE: paramiko does not read ~/.ssh/config, so a Host alias
+    # defined there does not work here -- the name must resolve by DNS (a short name only
+    # works if your resolver appends the right search domain, e.g. 'euler' inside the ETH
+    # network). When in doubt use the fully qualified name.
+    # Example: 'euler.ethz.ch'
     hostname = ''  # REQUIRED: Enter your hostname here
 
     ######################################################################

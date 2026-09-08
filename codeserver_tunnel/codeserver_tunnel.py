@@ -3,6 +3,8 @@ from getpass import getpass
 import logging
 import time
 import os
+import io
+import sys
 import json
 import webbrowser
 import re
@@ -70,26 +72,53 @@ def refresh_sessions(ssh, username, sessions):
     return active
 
 
-def copy_and_open(link, auth_code):
-    """Copy the auth code to the clipboard and open the authenticated tunnel link."""
+def copy_to_clipboard(text):
+    """Copy text to the clipboard. pyperclip if installed (works on macOS, Windows and
+    Linux), otherwise the platform's own command line tool. Purely a convenience -- the
+    code is always printed as well, so a failure here is only a warning."""
     try:
         import pyperclip
-        pyperclip.copy(auth_code)
+        pyperclip.copy(text)
         logging.info('Authentication code copied to clipboard via pyperclip.')
+        return
     except Exception:
-        # Fallback for macOS using pbcopy
+        pass
+
+    if sys.platform == 'darwin':
+        candidates = [['pbcopy']]
+    elif sys.platform.startswith('win'):
+        candidates = [['clip']]
+    else:
+        candidates = [
+            ['xclip', '-selection', 'clipboard'],
+            ['xsel', '--clipboard', '--input'],
+            ['wl-copy'],
+        ]
+
+    for cmd in candidates:
         try:
-            subprocess.run(['pbcopy'], input=auth_code.encode('utf-8'), check=True)
-            logging.info('Authentication code copied to clipboard via pbcopy.')
-        except Exception as clip_err:
-            logging.warning(f'Failed to copy authentication code to clipboard: {clip_err}')
+            subprocess.run(cmd, input=text.encode('utf-8'), check=True)
+            logging.info(f'Authentication code copied to clipboard via {cmd[0]}.')
+            return
+        except Exception:
+            continue
+
+    logging.warning(
+        'Could not copy the authentication code to the clipboard '
+        '(install pyperclip for cross-platform support); copy it from the output below.'
+    )
+
+
+def copy_and_open(link, auth_code):
+    """Copy the auth code to the clipboard and open the authenticated tunnel link."""
+    copy_to_clipboard(auth_code)
 
     # Use the exact link that code-server printed, just append the auth code
     sep = '&' if '?' in link else '?'
     auth_url = f'{link}{sep}code={auth_code}'
     webbrowser.open(auth_url)
     logging.info('Opened the authenticated link in the default web browser.')
-    print(f'Authentication code (also copied to clipboard): {auth_code}')
+    print(f'Authentication code: {auth_code}')
 
 
 def connect_ssh(hostname, username, private_key_path):
@@ -159,10 +188,15 @@ def start_new_tunnel(ssh, username, remote_sbatch_script_path, local_script_dire
     base, ext = os.path.splitext(remote_sbatch_script_path)
     remote_script_path = f"{base}_{job_name}{ext}"
 
-    # Upload the tunnel script
+    # Upload the tunnel script. Normalise CRLF to LF on the way: a checkout on Windows
+    # (git's core.autocrlf) otherwise uploads CRLF, and bash on the cluster then fails with
+    # "$'\r': command not found" and may misread the #SBATCH directives.
+    with open(local_tunnel_script_path, 'rb') as f:
+        script_bytes = f.read().replace(b'\r\n', b'\n')
+
     sftp = ssh.open_sftp()
     try:
-        sftp.put(local_tunnel_script_path, remote_script_path)
+        sftp.putfo(io.BytesIO(script_bytes), remote_script_path)
         logging.info(f'Successfully uploaded the tunnel script to {remote_script_path}.')
     except Exception as e:
         logging.error('Failed to upload the tunnel script.')
@@ -304,8 +338,11 @@ def main():
     # Example: '/cluster/project/yourgroup/yourusername/software/code_server/tunnel_tmp.sh'
     remote_sbatch_script_path = ''  # REQUIRED: Enter your remote path here
 
-    # Hostname of the server (can be an alias from ~/.ssh/config)
-    # Example: 'euler.ethz.ch' or 'euler' if you have an SSH config alias
+    # Hostname of the server. NOTE: paramiko does not read ~/.ssh/config, so a Host alias
+    # defined there does not work here -- the name must resolve by DNS (a short name only
+    # works if your resolver appends the right search domain, e.g. 'euler' inside the ETH
+    # network). When in doubt use the fully qualified name.
+    # Example: 'euler.ethz.ch'
     hostname = ''  # REQUIRED: Enter your hostname here
 
     ######################################################################

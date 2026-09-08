@@ -23,7 +23,10 @@ def main():
     username = 'greatuser' # username on euler
     # path to sbatch script on euler, file will be copied there, create directory beforehand to make sure it exists
     remote_sbatch_script_path = '/make_sure_folder_exists/software/code_server/start_vc_server_tmp.sh'
-    # hostname of the server, you can use an alias if there is one in your ssh config file
+    # Hostname of the server. NOTE: paramiko does not read ~/.ssh/config, so a Host alias
+    # defined there does not work here -- the name must resolve by DNS (a short name only
+    # works if your resolver appends the right search domain, e.g. 'euler' inside the ETH
+    # network). When in doubt use the fully qualified name.
     hostname = 'euler.ethz.ch' 
 
     ######################################################################
