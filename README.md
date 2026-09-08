@@ -11,8 +11,10 @@ This repository provides three different methods to connect to VS Code Server ru
 
 ### 2. CodeServer Tunnel (`codeserver_tunnel/`)
 - **Purpose**: Enhanced method with VS Code tunnel support and GitHub authentication
-- **Best for**: Users who want seamless GitHub integration and tunnel connections
-- **Features**: GitHub OAuth integration, automatic browser opening, tunnel authentication
+- **Best for**: Users who want seamless GitHub integration and tunnel connections, and anyone
+  who needs several tunnels (e.g. a GPU job and a big-memory job) at the same time
+- **Features**: GitHub OAuth integration, automatic browser opening, tunnel authentication,
+  multiple concurrent tunnels, session tracking with link reuse, slurm state reporting
 
 ### 3. Euler Tunnel (`euler_tunnel/`)
 - **Purpose**: ETH Zurich specific method using euler-tunnel
@@ -45,6 +47,11 @@ pip install paramiko requests PyJWT
 5. Add your SLURM job scripts to the appropriate `scripts/` directory
 6. Run the Python script
 
+For `codeserver_tunnel`, note that the launcher owns part of the job script's contract
+(job name, tunnel name, output filename, CLI data dir) so that several tunnels can run at
+once — see the "CodeServer Tunnel: multi-tunnel contract" section in `CONFIGURATION.md`
+before writing your own job scripts.
+
 ## Configuration
 
 Each method requires you to configure:
@@ -73,6 +80,7 @@ codeserver_euler/
 ├── codeserver_tunnel/           # Method 2: Tunnel with GitHub
 │   ├── README.md
 │   ├── codeserver_tunnel.py
+│   ├── tunnel_sessions.json     # generated: tracked tunnels (gitignored)
 │   └── tunnel_scripts/
 │       ├── tunnel_gpu_4h.sh
 │       ├── tunnel_gpu_24h.sh
@@ -94,6 +102,8 @@ codeserver_euler/
 | **GitHub Integration** | No | Yes | No |
 | **Browser Access** | Manual tunnel | Automatic | VS Code Remote |
 | **Authentication** | None/Password | GitHub OAuth | SSH-based |
+| **Concurrent Tunnels** | One at a time | Several, tracked | One at a time |
+| **Reopen Running Session** | No | Yes | No |
 | **ETH Euler Optimized** | Partial | Partial | Yes |
 | **Best For** | Beginners | GitHub users | ETH users |
 - Fill the variables at the beginning of ``codeserver_starter.py`` with your private data

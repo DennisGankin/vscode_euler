@@ -1,1 +1,3 @@
 /.DS_Store
+tunnel_sessions.json
+tunnel_output_*.log

@@ -7,7 +7,8 @@ This guide helps you configure the VS Code server connection methods for your sp
 ### 1. Choose Your Method
 - **euler_tunnel**: ETH Zurich specific, easiest
 - **codeserver_starter**: Basic method, connect with ssh
-- **codeserver_tunnel**: Advanced with GitHub authentication, connect via tunnel (better than ssh)
+- **codeserver_tunnel**: Advanced with GitHub authentication, connect via tunnel (better than ssh),
+  supports several tunnels at once and can reopen a still-running tunnel instead of resubmitting
 
 
 ### 2. General Configuration (All Methods)
@@ -28,6 +29,9 @@ remote_sbatch_script_path = '/path/on/cluster/script.sh'  # Where to upload scri
 #SBATCH --gpus=YOUR_GPU_TYPE:1         # Available GPU types
 ```
 
+For `codeserver_tunnel` the `#SBATCH --job-name=` line is overridden per submission by the
+launcher, and the script must follow the output/naming contract described below.
+
 ### 3. Install Dependencies
 
 **Local machine:**
@@ -43,6 +47,67 @@ curl -fsSL https://code-server.dev/install.sh | sh
 **On cluster (for euler-tunnel method):**
 ```bash
 # Follow your cluster's euler-tunnel installation guide
+```
+
+## CodeServer Tunnel: multi-tunnel contract
+
+`codeserver_tunnel.py` is built so several tunnels can run side by side. To make that work it
+takes over part of the job script's naming, and it keeps a little state locally. If you write
+your own tunnel script, keep to this contract.
+
+### What the launcher does per submission
+
+| Thing | Value | Why |
+|---|---|---|
+| Slurm job name | `code-server-<timestamp>[-<label>]`, passed as `sbatch --job-name=` | distinct, identifiable rows in `squeue`; overrides the script's own `--job-name` |
+| Uploaded script | `<remote_sbatch_script_path>` with `_<job_name>` inserted before the extension | concurrent runs never overwrite each other's uploaded file |
+| Label | sanitized to `[A-Za-z0-9_-]` and passed as `sbatch --export=ALL,NAME=<label>` | becomes the tunnel's registered name, `vscode.dev/tunnel/<label>` |
+| Output file it waits for | `$HOME/tunnel_output_<jobid>[_<label>].log` | keyed by job id, so no guessing which `squeue` row is yours |
+
+`--export` must keep `ALL` in it, otherwise sbatch stops exporting the rest of the submission
+environment.
+
+### What your job script must do
+
+```bash
+# $NAME is only set when you gave the tunnel a label
+if [ -n "$NAME" ]; then
+  TUNNEL_NAME="$NAME"
+  OUTFILE="$HOME/tunnel_output_${SLURM_JOB_ID}_${NAME}.log"
+else
+  TUNNEL_NAME="code-server-${SLURM_JOB_ID}"
+  OUTFILE="$HOME/tunnel_output_${SLURM_JOB_ID}.log"
+fi
+
+# Per-job CLI data dir: without it, concurrent tunnels fight over the
+# single shared ~/.vscode-cli lock file in $HOME
+CLI_DATA_DIR="$HOME/.vscode-cli-data/${SLURM_JOB_ID}"
+mkdir -p "$CLI_DATA_DIR"
+
+./code tunnel --cli-data-dir "$CLI_DATA_DIR" --name "$TUNNEL_NAME" > "$OUTFILE" 2>&1
+```
+
+### Local state
+
+`tunnel_sessions.json` sits next to `codeserver_tunnel.py` and records each submitted tunnel
+(job id, job name, script, submit time, node, link, auth code). On every run it is refreshed
+against `squeue`: jobs that have ended are dropped, and still-running ones are offered for
+reopening — picking one just reopens its stored link, no new job is submitted.
+
+It contains your tunnel links and auth codes, so it is gitignored. Delete the file if you want
+to forget all tracked tunnels; that does not stop the jobs (use `scancel <job_id>` for that).
+
+### Housekeeping
+
+The per-submission uploaded scripts and the per-job `~/.vscode-cli-data/<jobid>` directories are
+not cleaned up automatically. Occasionally prune them on the cluster:
+
+```bash
+# uploaded launcher copies, e.g. tunnel_tmp_code-server-20250908-101500.sh
+ls <remote_sbatch_script_dir>
+
+# per-job CLI data dirs of jobs that are no longer running
+ls ~/.vscode-cli-data
 ```
 
 ## Cluster-Specific Examples
@@ -178,6 +243,24 @@ code-server --version
 - Run `sacctmgr show user $USER` to see your accounts  
 - Update `#SBATCH --account=` in your scripts
 
+### Stuck at "Waiting for the output file to be generated..."
+- The job may still be `PENDING`; the launcher logs each slurm state change, so check whether it
+  ever reached `RUNNING`
+- If the job is running, your tunnel script probably writes to the wrong filename. The launcher
+  waits for exactly `$HOME/tunnel_output_<jobid>[_<label>].log` — see the multi-tunnel contract
+  above
+- Check the job's own slurm output on the cluster for a crash before `code tunnel` started
+
+### "Tunnel name is already in use" or a hanging second tunnel
+- Two jobs were given the same label, or a script is missing `--cli-data-dir`. Each concurrent
+  tunnel needs a unique `--name` and its own CLI data dir
+
+### A tunnel is missing from the tracked list
+- The list only shows jobs still visible in `squeue -u $USER`; ended jobs are dropped on purpose
+- Tunnels submitted from another machine or checkout are not in this machine's
+  `tunnel_sessions.json`; find them with `squeue -u $USER` and read the link from
+  `~/tunnel_output_<jobid>*.log` on the cluster
+
 ### "code-server command not found"
 - Install code-server on cluster
 - Check if it's available as a module: `module avail code`
@@ -194,8 +277,11 @@ code-server --version
 2. **Set proper permissions**: `chmod 600 ~/.ssh/id_*`
 3. **Use dedicated service accounts** for automated workflows
 4. **Enable firewall rules** if required by your institution
-5. **Clean up jobs** when finished: `scancel <job_id>`
-6. **Follow cluster policies** regarding resource usage and data handling
+5. **Clean up jobs** when finished: `scancel <job_id>` (tracked tunnels disappear from the
+   `codeserver_tunnel` list on the next run)
+6. **Do not commit `tunnel_sessions.json`** — it holds tunnel links and auth codes (it is
+   gitignored by default)
+7. **Follow cluster policies** regarding resource usage and data handling
 
 ## Getting Help
 

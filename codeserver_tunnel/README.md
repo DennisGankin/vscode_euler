@@ -8,6 +8,14 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
 - Automatic browser opening with authentication
 - Support for various GPU and CPU configurations
 - Configurable job parameters via script selection
+- **Multiple concurrent tunnels**: every submission gets its own job name, uploaded
+  script, tunnel name, output log and VS Code CLI data dir, so several tunnels can
+  run side by side without interfering
+- **Session tracking**: submitted tunnels are remembered in `tunnel_sessions.json`,
+  so a later run lists what is still running and can reopen its link instead of
+  submitting a duplicate job
+- **Job state logging**: slurm state transitions (PENDING -> RUNNING) and the
+  assigned node are reported while you wait
 
 ## Prerequisites
 
@@ -49,16 +57,37 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
    python codeserver_tunnel.py
    ```
 
-2. **Select a job script** from the available options
+2. **Reopen or start**: if any previously submitted tunnels are still in `squeue`,
+   they are listed first. Enter the number of one to reopen its link (nothing is
+   resubmitted), or press enter to start a new tunnel. Tunnels whose slurm job has
+   ended are dropped from the list automatically.
 
-3. **Authentication**: The script will:
-   - Submit your SLURM job
-   - Wait for VS Code tunnel to start
+3. **Select a job script** from the available options
+
+4. **Optionally label the tunnel**: the label becomes the tunnel's registered name
+   (`vscode.dev/tunnel/<label>`) and is appended to the slurm job name and the log
+   filename. Press enter to skip and get a job-id-based name instead.
+
+5. **Authentication**: The script will:
+   - Submit your SLURM job with a unique job name
+   - Report the job id and slurm state while waiting for the tunnel to start
    - Extract the GitHub authentication URL and code
-   - Automatically open your browser to the authentication page
+   - Copy the code to your clipboard and open the authenticated link in your browser
    - Display the authentication code for manual entry
+   - Record the session in `tunnel_sessions.json`
 
-4. **Connect**: After authentication, you'll have access to VS Code running on the cluster node
+6. **Connect**: After authentication, you'll have access to VS Code running on the cluster node
+
+### Files created
+
+| File | Where | What |
+|---|---|---|
+| `tunnel_sessions.json` | locally, next to the script | tracked tunnels (job id, name, node, link, auth code) |
+| `tunnel_output_<jobid>[_<label>].log` | cluster `$HOME`, downloaded locally | the `code tunnel` output the link is parsed from |
+| `<remote_sbatch_script_path>_<job_name>.sh` | cluster | the per-submission copy of the chosen script |
+| `~/.vscode-cli-data/<jobid>/` | cluster | per-job VS Code CLI data dir |
+
+The two local files are covered by the repo's `.gitignore`, since they contain your own job and auth details.
 
 ## Configuration Files
 
@@ -67,7 +96,7 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
 **Example: `tunnel_gpu_4h.sh`**
 ```bash
 #!/usr/bin/env bash
-#SBATCH --job-name=code-server
+#SBATCH --job-name=code-server        # overridden per submission by the launcher
 #SBATCH --cpus-per-task=32
 #SBATCH --mem-per-cpu=4G
 #SBATCH --time=4:00:00
@@ -79,10 +108,25 @@ cd $HOME
 source $HOME/.bashrc
 # module load any_required_modules    # CONFIGURE IF NEEDED
 
-./code tunnel > tunnel_output.log 2>&1
-OUTFILE="code-$(date +"%y-%m-%d").txt"
-cat tunnel_output.log > $OUTFILE
+# $NAME is passed in by the launcher when you give the tunnel a label
+if [ -n "$NAME" ]; then
+  TUNNEL_NAME="$NAME"
+  OUTFILE="$HOME/tunnel_output_${SLURM_JOB_ID}_${NAME}.log"
+else
+  TUNNEL_NAME="code-server-${SLURM_JOB_ID}"
+  OUTFILE="$HOME/tunnel_output_${SLURM_JOB_ID}.log"
+fi
+
+CLI_DATA_DIR="$HOME/.vscode-cli-data/${SLURM_JOB_ID}"
+mkdir -p "$CLI_DATA_DIR"
+
+./code tunnel --cli-data-dir "$CLI_DATA_DIR" --name "$TUNNEL_NAME" > "$OUTFILE" 2>&1
 ```
+
+> **Important:** if you add your own tunnel script, keep the `$OUTFILE` naming
+> scheme and the `--cli-data-dir` flag. The launcher waits for exactly
+> `$HOME/tunnel_output_<jobid>[_<label>].log`, and without a per-job CLI data dir
+> concurrent tunnels fight over the shared `~/.vscode-cli` lock.
 
 ### Required Modifications
 Before using, you **MUST** update the following in each script:
@@ -103,7 +147,7 @@ Before using, you **MUST** update the following in each script:
 ### Debugging Steps
 1. Check SLURM job status: `squeue -u $USER`
 2. View job details: `scontrol show job <job_id>`
-3. Check output files on cluster: `cat tunnel_output.log`
+3. Check output files on cluster: `cat ~/tunnel_output_<jobid>*.log`
 4. Verify SSH connection manually: `ssh your_hostname`
 
 ## Advanced Configuration
