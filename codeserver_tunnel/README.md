@@ -22,8 +22,12 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
 ### Required
 - Python 3.6+ with packages: `paramiko`, `requests`, `PyJWT`
 - SSH access to your HPC cluster
-- GitHub account for authentication
-- VS Code tunnel support on the remote cluster
+- GitHub (or Microsoft) account for authentication
+- The **VS Code CLI** (`code`) on the cluster, reachable as `$HOME/code` — see step 3 below.
+  This is *not* the same program as `code-server`: the tunnel method needs Microsoft's
+  standalone `code` CLI, which provides `code tunnel`. `code-server` (the Coder project) has
+  no `tunnel` subcommand and is what `codeserver_starter/` uses instead.
+- Outbound network access from the compute nodes (on ETH Euler: `module load eth_proxy`)
 
 ### Optional
 - GitHub App for enhanced authentication (see shared/github_connect.py)
@@ -42,13 +46,27 @@ This method uses VS Code's built-in tunnel functionality with GitHub authenticat
 2. **Configure SLURM scripts** in `tunnel_scripts/`:
    - Edit the provided scripts or add your own
    - Adjust partition, account, GPU types, memory, and time limits
-   - Ensure VS Code is installed and available as `./code` on the cluster
+   - The scripts `cd $HOME` and then call `./code`, so the CLI must live at `$HOME/code`
+     (or adjust the path in the script)
 
-3. **Install VS Code on the cluster**:
+3. **Install the VS Code CLI on the cluster** (once). Run this on the login node, in `$HOME`:
    ```bash
-   curl -fsSL https://code-server.dev/install.sh | sh
-   # OR download VS Code CLI from https://code.visualstudio.com/download
+   cd $HOME
+   # x86_64 cluster (the "alpine" build is statically linked and also runs on glibc systems)
+   curl -L 'https://code.visualstudio.com/sha/download?build=stable&os=cli-alpine-x64' \
+     --output vscode_cli.tar.gz
+   tar -xf vscode_cli.tar.gz          # unpacks a single binary: ./code
+   rm vscode_cli.tar.gz
+   ./code --version                   # verify
    ```
+   For aarch64 nodes use `os=cli-alpine-arm64` instead (`cli-linux-x64` is not a valid
+   identifier — Microsoft ships the static musl builds for Linux).
+
+   The first run prints the VS Code Server license notice and then a GitHub device-login
+   prompt — it does not block on an interactive confirmation, so it works fine inside a
+   batch job. Because each job gets its own `--cli-data-dir`, authentication is not shared
+   between tunnels: every new tunnel asks for a fresh device code (reopening a tracked
+   tunnel reuses the stored one).
 
 ## Usage
 
@@ -139,7 +157,8 @@ Before using, you **MUST** update the following in each script:
 ## Troubleshooting
 
 ### Common Issues
-1. **"code command not found"**: Install VS Code CLI on the cluster
+1. **"code command not found"** or **"./code: No such file or directory"**: the VS Code CLI
+   is not at `$HOME/code` — see Setup step 3. Note `code-server` is not a substitute
 2. **"Permission denied"**: Check SSH key permissions and paths
 3. **"Invalid partition/account"**: Update SLURM directives in your scripts
 4. **"Authentication failed"**: Verify GitHub account access

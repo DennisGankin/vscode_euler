@@ -39,10 +39,23 @@ launcher, and the script must follow the output/naming contract described below.
 pip install -r requirements.txt
 ```
 
-**On cluster (for codeserver methods):**
+**On cluster (for `codeserver_starter`, which runs `code-server`):**
 ```bash
 curl -fsSL https://code-server.dev/install.sh | sh
+# on ETH Euler it is also available as a module: module load code-server
 ```
+
+**On cluster (for `codeserver_tunnel`, which runs `code tunnel`):**
+```bash
+# Microsoft's standalone VS Code CLI -- a different program from code-server
+cd $HOME
+curl -L 'https://code.visualstudio.com/sha/download?build=stable&os=cli-alpine-x64' \
+  --output vscode_cli.tar.gz
+tar -xf vscode_cli.tar.gz && rm vscode_cli.tar.gz   # gives $HOME/code
+./code --version
+```
+Use `os=cli-alpine-arm64` on aarch64 nodes. The alpine builds are statically linked and run
+on ordinary glibc clusters; there is no `cli-linux-x64` identifier.
 
 **On cluster (for euler-tunnel method):**
 ```bash
@@ -221,11 +234,15 @@ sbatch test.sbatch
 squeue -u $USER
 ```
 
-### 3. Test VS Code Installation (for codeserver methods)
+### 3. Test VS Code Installation
+
 ```bash
-# On the cluster
+# On the cluster, for codeserver_starter
 which code-server
 code-server --version
+
+# On the cluster, for codeserver_tunnel
+$HOME/code --version
 ```
 
 ## Troubleshooting Common Issues
@@ -262,9 +279,14 @@ code-server --version
   `~/tunnel_output_<jobid>*.log` on the cluster
 
 ### "code-server command not found"
-- Install code-server on cluster
+- Applies to `codeserver_starter`. Install code-server on the cluster
 - Check if it's available as a module: `module avail code`
 - Update path in job scripts if installed in custom location
+
+### "./code: No such file or directory"
+- Applies to `codeserver_tunnel`. The scripts `cd $HOME` and run `./code`, so Microsoft's
+  VS Code CLI must be unpacked at `$HOME/code` (see the install commands above)
+- `code-server` will not work here: it has no `tunnel` subcommand
 
 ### "euler-tunnel command not found"
 - Install euler-tunnel following your cluster's documentation
